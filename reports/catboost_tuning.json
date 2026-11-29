@@ -1,0 +1,117 @@
+{
+  "experiments": {
+    "screen_baseline": {
+      "config": {
+        "features": "base",
+        "drop": [],
+        "window_days": 577,
+        "params": {}
+      },
+      "lr": 0.2,
+      "folds": {
+        "B": {
+          "rmsle": 0.41243399880422305,
+          "rounds": 631,
+          "n_train": 962063,
+          "seconds": 188.2
+        },
+        "C": {
+          "rmsle": 0.39078406081725287,
+          "rounds": 320,
+          "n_train": 960720,
+          "seconds": 107.5
+        },
+        "D": {
+          "rmsle": 0.47116733171954894,
+          "rounds": 136,
+          "n_train": 916758,
+          "seconds": 58.3
+        }
+      },
+      "mean": 0.42479513044700834
+    },
+    "screen_depth6": {
+      "config": {
+        "features": "base",
+        "drop": [],
+        "window_days": 577,
+        "params": {
+          "depth": 6
+        }
+      },
+      "lr": 0.2,
+      "folds": {
+        "B": {
+          "rmsle": 0.41719087772739677,
+          "rounds": 336,
+          "n_train": 962063,
+          "seconds": 82.4
+        },
+        "C": {
+          "rmsle": 0.39067477063416584,
+          "rounds": 688,
+          "n_train": 960720,
+          "seconds": 145.0
+        },
+        "D": {
+          "rmsle": 0.46885837922637996,
+          "rounds": 373,
+          "n_train": 916758,
+          "seconds": 85.7
+        }
+      },
+      "mean": 0.4255746758626475
+    },
+    "screen_l2_10": {
+      "config": {
+        "features": "base",
+        "drop": [],
+        "window_days": 577,
+        "params": {
+          "l2_leaf_reg": 10.0
+        }
+      },
+      "lr": 0.2,
+      "folds": {
+        "B": {
+          "rmsle": 0.41534343399929025,
+          "rounds": 206,
+          "n_train": 962063,
+          "seconds": 79.4
+        },
+        "C": {
+          "rmsle": 0.38876812584329995,
+          "rounds": 906,
+          "n_train": 960720,
+          "seconds": 254.3
+        },
+        "D": {
+          "rmsle": 0.4741719559745681,
+          "rounds": 217,
+          "n_train": 916758,
+          "seconds": 77.4
+        }
+      },
+      "mean": 0.4260945052723861
+    },
+    "screen_l2_30": {
+      "config": {
+        "features": "base",
+        "drop": [],
+        "window_days": 577,
+        "params": {
+          "l2_leaf_reg": 30.0
+        }
+      },
+      "lr": 0.2,
+      "folds": {
+        "B": {
+          "rmsle": 0.41327653986160345,
+          "rounds": 652,
+          "n_train": 962063,
+          "seconds": 188.6
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,245 @@
+{
+  "status": "complete",
+  "proc_dir": "D:\\Store-Sales-Time-Series-Forecasting\\data\\processed",
+  "features": [
+    "lag_16",
+    "lag_17",
+    "lag_18",
+    "lag_19",
+    "lag_20",
+    "lag_21",
+    "lag_22",
+    "lag_28",
+    "lag_35",
+    "lag_42",
+    "lag_56",
+    "lag_91",
+    "lag_182",
+    "lag_364",
+    "dow_mean_4w",
+    "dow_mean_8w",
+    "roll_mean_7",
+    "roll_mean_14",
+    "roll_mean_28",
+    "roll_mean_56",
+    "roll_mean_112",
+    "roll_std_14",
+    "roll_std_28",
+    "zero_frac_7",
+    "zero_frac_28",
+    "trend_7_28",
+    "trend_28_112",
+    "store_mean_28",
+    "family_mean_28",
+    "series_age",
+    "promo",
+    "promo_lag7",
+    "promo_roll7",
+    "promo_roll28",
+    "dow",
+    "dom",
+    "month",
+    "doy",
+    "is_payday",
+    "quake",
+    "oil",
+    "oil_roll7",
+    "hol_national",
+    "hol_regional",
+    "hol_local",
+    "hol_any",
+    "event",
+    "days_to_hol",
+    "days_since_hol",
+    "tx_roll7",
+    "tx_roll28",
+    "store_nbr",
+    "family",
+    "city",
+    "state",
+    "type",
+    "cluster"
+  ],
+  "categorical_features": [
+    "store_nbr",
+    "family",
+    "city",
+    "state",
+    "type",
+    "cluster"
+  ],
+  "rounds": 3000,
+  "train_start": "2015-01-01",
+  "base_params": {
+    "objective": "regression",
+    "metric": "rmse",
+    "learning_rate": 0.05,
+    "num_leaves": 127,
+    "min_data_in_leaf": 100,
+    "feature_fraction": 0.7,
+    "bagging_fraction": 0.8,
+    "bagging_freq": 1,
+    "lambda_l2": 1.0,
+    "max_bin": 255,
+    "seed": 42,
+    "n_jobs": -1,
+    "verbose": -1
+  },
+  "trials": {
+    "baseline": {},
+    "reg63": {
+      "num_leaves": 63,
+      "min_data_in_leaf": 200,
+      "lambda_l2": 10.0
+    },
+    "reg127": {
+      "min_data_in_leaf": 300,
+      "lambda_l2": 15.0
+    },
+    "decay365": {
+      "half_life_days": 365
+    },
+    "residual28": {
+      "residual": true
+    }
+  },
+  "experiments": {
+    "baseline": {
+      "B": {
+        "rmsle": 0.3944097442074274,
+        "trees": 1634,
+        "n_train": 1505421,
+        "n_val": 27664,
+        "seconds": 78.67,
+        "hit_round_limit": false
+      },
+      "C": {
+        "rmsle": 0.3787685722303354,
+        "trees": 1205,
+        "n_train": 1477768,
+        "n_val": 27653,
+        "seconds": 66.97,
+        "hit_round_limit": false
+      },
+      "D": {
+        "rmsle": 0.4406231403071,
+        "trees": 1304,
+        "n_train": 916758,
+        "n_val": 26566,
+        "seconds": 58.75,
+        "hit_round_limit": false
+      },
+      "A": {
+        "rmsle": 0.39797023417383215,
+        "trees": 705,
+        "n_train": 1533085,
+        "n_val": 27664,
+        "seconds": 47.78,
+        "hit_round_limit": false
+      }
+    },
+    "reg63": {
+      "B": {
+        "rmsle": 0.39655674716107703,
+        "trees": 2906,
+        "n_train": 1505421,
+        "n_val": 27664,
+        "seconds": 118.97,
+        "hit_round_limit": false
+      },
+      "C": {
+        "rmsle": 0.37985067324340577,
+        "trees": 1203,
+        "n_train": 1477768,
+        "n_val": 27653,
+        "seconds": 54.66,
+        "hit_round_limit": false
+      }
+    },
+    "reg127": {
+      "B": {
+        "rmsle": 0.39689832385084584,
+        "trees": 1624,
+        "n_train": 1505421,
+        "n_val": 27664,
+        "seconds": 95.47,
+        "hit_round_limit": false
+      },
+      "C": {
+        "rmsle": 0.378659198131179,
+        "trees": 806,
+        "n_train": 1477768,
+        "n_val": 27653,
+        "seconds": 53.88,
+        "hit_round_limit": false
+      }
+    },
+    "decay365": {
+      "B": {
+        "rmsle": 0.39302761461868074,
+        "trees": 1758,
+        "n_train": 1505421,
+        "n_val": 27664,
+        "seconds": 94.66,
+        "hit_round_limit": false
+      },
+      "C": {
+        "rmsle": 0.3792990381180671,
+        "trees": 731,
+        "n_train": 1477768,
+        "n_val": 27653,
+        "seconds": 48.11,
+        "hit_round_limit": false
+      },
+      "D": {
+        "rmsle": 0.44107360685283187,
+        "trees": 913,
+        "n_train": 916758,
+        "n_val": 26566,
+        "seconds": 42.59,
+        "hit_round_limit": false
+      },
+      "A": {
+        "rmsle": 0.3969945199518662,
+        "trees": 755,
+        "n_train": 1533085,
+        "n_val": 27664,
+        "seconds": 49.84,
+        "hit_round_limit": false
+      }
+    },
+    "residual28": {
+      "B": {
+        "rmsle": 0.3947857743167424,
+        "trees": 881,
+        "n_train": 1505421,
+        "n_val": 27664,
+        "seconds": 55.44,
+        "hit_round_limit": false
+      },
+      "C": {
+        "rmsle": 0.3785929295625514,
+        "trees": 910,
+        "n_train": 1477768,
+        "n_val": 27653,
+        "seconds": 61.78,
+        "hit_round_limit": false
+      }
+    }
+  },
+  "versions": {
+    "python": "3.11.9",
+    "lightgbm": "4.7.0",
+    "numpy": "2.4.4",
+    "pandas": "3.0.3"
+  },
+  "candidate_on_bc": "decay365",
+  "selected": "decay365",
+  "refit_rounds": 793,
+  "export": {
+    "val_rows": 27664,
+    "test_rows": 28512,
+    "scale": "log1p",
+    "postprocess": "all_zero series only"
+  }
+}

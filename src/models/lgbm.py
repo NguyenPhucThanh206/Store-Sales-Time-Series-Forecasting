@@ -27,7 +27,7 @@ PROC_DIR = ROOT / "data" / "processed"
 PRED_DIR = ROOT / "predictions"
 REPORT_DIR = ROOT / "reports"
 
-META = {"id", "series_id", "date", "sales", "sales_log1p", "is_val", "is_closed"}
+META = {"id", "series_id", "date", "origin", "sales", "sales_log1p", "is_val", "is_closed"}
 CAT_COLS = ["store_nbr", "family", "city", "state", "type"]
 
 
@@ -42,29 +42,33 @@ def _check_order(df: pd.DataFrame, name: str):
 
 
 def run(proc_dir=PROC_DIR, pred_dir=PRED_DIR, report_dir=REPORT_DIR,
-        learning_rate=0.05, n_estimators=3000, num_leaves=127, seed=42, refit=True):
+        learning_rate=0.05, n_estimators=3000, num_leaves=127, seed=42, refit=True, fe_suffix="",
+        min_data_in_leaf=100, lambda_l1=0.0, lambda_l2=1.0, feature_fraction=0.7, bagging_fraction=0.8, tag=""):
     proc_dir, pred_dir, report_dir = Path(proc_dir), Path(pred_dir), Path(report_dir)
     (pred_dir / "val").mkdir(parents=True, exist_ok=True)
     (pred_dir / "test").mkdir(parents=True, exist_ok=True)
     report_dir.mkdir(parents=True, exist_ok=True)
 
-    train = pd.read_parquet(proc_dir / "train_fe.parquet")
-    test = pd.read_parquet(proc_dir / "test_fe.parquet")
+    train = pd.read_parquet(proc_dir / f"train_fe{fe_suffix}.parquet")
+    test = pd.read_parquet(proc_dir / f"test_fe{fe_suffix}.parquet")
     feats = [c for c in train.columns if c not in META]
     assert set(feats) == {c for c in test.columns if c not in META}, "train_fe và test_fe lệch cột"
     for c in CAT_COLS:  # đảm bảo cùng bảng mã danh mục
         test[c] = test[c].astype(train[c].dtype)
     test_x = test[feats]
 
-    tr, va = train[train["is_val"] == 0], train[train["is_val"] == 1]
-    _check_order(va, "validation")
+    va = train[train["is_val"] == 1].sort_values(["series_id", "date"])
+    if "origin" in train.columns:   # kiểu direct: chỉ học các mẫu có ngày đích trước giai đoạn Validation
+        tr = train[train["date"] < va["date"].min()]
+    else:
+        tr = train[train["is_val"] == 0]
     _check_order(test, "test_fe")
     print(f"train: {len(tr):,} dòng | validation: {len(va):,} dòng | test: {len(test):,} dòng | {len(feats)} đặc trưng")
 
     params = dict(
         objective="regression", metric="rmse", learning_rate=learning_rate,
-        num_leaves=num_leaves, min_data_in_leaf=100, feature_fraction=0.7,
-        bagging_fraction=0.8, bagging_freq=1, lambda_l2=1.0, max_bin=255,
+        num_leaves=num_leaves, min_data_in_leaf=min_data_in_leaf, feature_fraction=feature_fraction,
+        bagging_fraction=bagging_fraction, bagging_freq=1, lambda_l1=lambda_l1, lambda_l2=lambda_l2, max_bin=255,
         seed=seed, n_jobs=-1, verbose=-1,
     )
 
@@ -79,7 +83,7 @@ def run(proc_dir=PROC_DIR, pred_dir=PRED_DIR, report_dir=REPORT_DIR,
     val_pred = np.clip(model.predict(va[feats], num_iteration=best), 0, None).astype("float32")
     score = rmsle(va["sales_log1p"], val_pred)
     print(f"\n>>> Validation RMSLE = {score:.5f} (số cây tốt nhất: {best})")
-    np.save(pred_dir / "val" / "val_pred_lgbm.npy", val_pred)
+    np.save(pred_dir / "val" / f"val_pred_lgbm{tag}.npy", val_pred)
 
     imp = pd.DataFrame({"feature": feats, "gain": model.feature_importance("gain")})
     imp = imp.sort_values("gain", ascending=False)
@@ -93,9 +97,9 @@ def run(proc_dir=PROC_DIR, pred_dir=PRED_DIR, report_dir=REPORT_DIR,
         test_pred = np.clip(final.predict(test_x), 0, None).astype("float32")
     else:
         test_pred = np.clip(model.predict(test_x, num_iteration=best), 0, None).astype("float32")
-    np.save(pred_dir / "test" / "test_pred_lgbm.npy", test_pred)
+    np.save(pred_dir / "test" / f"test_pred_lgbm{tag}.npy", test_pred)
 
-    print(f"\nĐã lưu val_pred_lgbm.npy {val_pred.shape}, test_pred_lgbm.npy {test_pred.shape}")
+    print(f"\nĐã lưu val_pred_lgbm{tag}.npy {val_pred.shape}, test_pred_lgbm{tag}.npy {test_pred.shape}")
     return score
 
 
@@ -105,10 +109,19 @@ if __name__ == "__main__":
     p.add_argument("--n-estimators", type=int, default=3000)
     p.add_argument("--num-leaves", type=int, default=127)
     p.add_argument("--seed", type=int, default=42)
+    p.add_argument("--min-data-in-leaf", type=int, default=100, help="Số dòng tối thiểu trong mỗi lá")
+    p.add_argument("--lambda-l1", type=float, default=0.0)
+    p.add_argument("--lambda-l2", type=float, default=1.0)
+    p.add_argument("--feature-fraction", type=float, default=0.7, help="Tỉ lệ đặc trưng mỗi cây")
+    p.add_argument("--bagging-fraction", type=float, default=0.8, help="Tỉ lệ dòng mỗi cây")
+    p.add_argument("--tag", default="", help="Hậu tố tên file dự đoán, vd _v2 -> val_pred_lgbm_v2.npy (không đè bản cũ)")
+    p.add_argument("--fe-suffix", default="", help="'' = đặc trưng lag>=16 (train_fe.parquet); '_direct' = đặc trưng direct")
     p.add_argument("--no-refit", action="store_true", help="Không huấn luyện lại trên toàn bộ dữ liệu")
     p.add_argument("--quick", action="store_true", help="Chạy nhanh (lr 0.1, 300 cây, 63 lá) để thử pipeline")
     a = p.parse_args()
     if a.quick:
         a.learning_rate, a.n_estimators, a.num_leaves = 0.1, 300, 63
     run(learning_rate=a.learning_rate, n_estimators=a.n_estimators, num_leaves=a.num_leaves,
-        seed=a.seed, refit=not a.no_refit)
+        seed=a.seed, refit=not a.no_refit, fe_suffix=a.fe_suffix,
+        min_data_in_leaf=a.min_data_in_leaf, lambda_l1=a.lambda_l1, lambda_l2=a.lambda_l2,
+        feature_fraction=a.feature_fraction, bagging_fraction=a.bagging_fraction, tag=a.tag)

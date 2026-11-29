@@ -85,6 +85,9 @@ def run_hierarchical_blending(alpha_gru: float = 0.60):
     print(f"  • Tầng 1 (3 Cây) : {calc_rmsle(y_val, tree_val):.5f}")
     print(f"  • GRU            : {calc_rmsle(y_val, gru_val):.5f}")
 
+    print("\n── Điểm Validation theo trọng số GRU ──")
+    for a in (0.0, 0.2, 0.4, 0.5, 0.6, 0.8, 1.0):
+        print(f"  alpha_gru={a:.1f}: {calc_rmsle(y_val, a*gru_val+(1-a)*tree_val):.5f}")
     # ── TẦNG 2: Hòa trộn GRU (chủ lực) + Nhánh Cây ──
     val_blend_final = alpha_gru * gru_val + (1.0 - alpha_gru) * tree_val
     print(f"\n── 2. KẾT HỢP TẦNG 2: {alpha_gru*100:.0f}% GRU + {(1-alpha_gru)*100:.0f}% Nhánh Cây ──")

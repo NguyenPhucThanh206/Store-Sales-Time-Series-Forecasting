@@ -1,0 +1,32 @@
+{
+  "kaggle_scores": {
+    "tree5_equal": {
+      "rmsle": 0.43094,
+      "source": "User-reported Kaggle score"
+    },
+    "gru": {
+      "rmsle": 0.40446,
+      "source": "Project report; exact submitted file score has not been independently confirmed"
+    },
+    "tree5_gru50": {
+      "rmsle": 0.39558,
+      "source": "User-reported Kaggle score"
+    }
+  },
+  "tree_weight": 0.34777505058725067,
+  "gru_weight": 0.6522249494127493,
+  "estimated_public_rmsle": 0.39344608590114377,
+  "measured_public_rmsle": 0.39345,
+  "estimate_is_not_a_measured_kaggle_score": false,
+  "confirmation": "User-confirmed Kaggle score for the output CSV.",
+  "blend_scale": "log1p(sales)",
+  "postprocessing": "Inherited from the exact endpoint CSVs; midpoint log-space consistency verified",
+  "midpoint_max_log_difference": 4.76837158203125e-07,
+  "output_csv": "submissions\\submission_tree5_gru_optimal.csv",
+  "rows": 28512,
+  "input_csv_sha256": {
+    "tree": "246511e6a46f350b55c0dc4b89fc5cf4b2e9e086d783b21d913e156576d572ea",
+    "gru": "a665cd1b199c05280a5ef5aabffd6a9efe57340bb6e2d3e235c7265dbeabcda7",
+    "midpoint": "43d7aafbad78ab8ba4d41971e86a4acc3adb1eb7e2a9d05949d9cb83a6e07dbc"
+  }
+}

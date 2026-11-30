@@ -18,7 +18,7 @@ from xgboost import XGBRegressor
 
 from src.features.build_features import (
     CAT_FEATURES,
-    FEATURES,
+    BASE_FEATURES as FEATURES,
     PROC_DIR,
     ROOT,
     TARGET,

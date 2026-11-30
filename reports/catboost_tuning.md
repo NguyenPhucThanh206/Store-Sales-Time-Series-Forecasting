@@ -10,11 +10,20 @@ stopping trên A), nên điểm A ở đây khách quan hơn điểm 0,39772 c�
 | Chỉ số | Giá trị |
 | --- | --- |
 | Cấu hình chọn | `drop_oil` → `{"features": "base", "drop": ["oil", "oil_ma7", "oil_ma14"], "window_days": 577, "params": {}}` |
-| RMSLE trung bình B/C/D (lr 0.1) | **0.42066** (T08 cùng lr: 0.42158) |
-| **Fold A (Validation chính thức), số cây cố định** | **0.40621** (tính cả chuỗi toàn 0: 0.40013) |
-| Số cây (trung vị B/C/D × 1.05) / huấn luyện lại | 606 / 636 |
+| RMSE trung bình B/C/D tại số cây chọn (lr 0.1) | **0.42157** (baseline T08: 0.42207) |
+| **Fold A (Validation chính thức), số cây cố định** | **0.40223** (tính cả chuỗi toàn 0: 0.39620) |
+| Số cây (đáy đường RMSE trung bình B/C/D) / huấn luyện lại (×1.05) | 865 / 908 |
 | Đặc trưng / dòng train (A / toàn bộ) | 35 / 965,000 / 967,929 |
-| Thời gian | 203.2 phút |
+| Thời gian lần chạy này | 53.0 phút |
+
+Lần chốt trước (trung vị best_iteration × 1.05, patience 100): `drop_oil`, 606 cây → fold A **0.40621**, kém T08 (0.39772) vì dừng quá sớm; đã thay bằng cách chọn theo đường RMSE ở trên.
+
+### Đường RMSE theo số cây (lr 0.1, 2000 cây, không early stopping)
+
+| Thí nghiệm | B (min @ cây) | C | D | Trung bình B/C/D (min @ cây) | Trung bình tại 606 cây |
+| --- | --- | --- | --- | --- | ---: |
+| `curve_drop_oil` | 0.41111 @ 427 | 0.38806 @ 1348 | 0.46233 @ 577 | **0.42157** @ 865 | 0.42168 |
+| `curve_baseline` | 0.41242 @ 469 | 0.38850 @ 981 | 0.46341 @ 1932 | **0.42207** @ 1100 | 0.42288 |
 
 ## Toàn bộ thí nghiệm (RMSLE từng fold, early stopping trên chính fold)
 

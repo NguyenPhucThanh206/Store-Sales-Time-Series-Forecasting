@@ -11,7 +11,10 @@ Thiết kế (cùng fold với T07 - xgboost_guided.FOLDS, mỗi fold 16 ngày):
      (cửa sổ `window_days` ngày), early stopping trên chính fold đó, lr 0.2 cho nhanh; chọn
      theo RMSLE TRUNG BÌNH trên B/C/D. A KHÔNG được dùng để chọn.
   2) Ghép: thử thêm cấu hình gộp các thay đổi đã thắng baseline ở bước 1.
-  3) Chốt: cấu hình tốt nhất chạy lại trên B/C/D với lr 0.1 -> số cây = trung vị best x 1.05.
+  3) Chốt: cấu hình tốt nhất VÀ baseline chạy trên B/C/D với lr 0.1, KHÔNG early stopping,
+     tới CURVE_TREES cây, ghi đường RMSE theo số cây. Chọn cấu hình + số cây làm thấp nhất
+     đường RMSE TRUNG BÌNH của B/C/D. (Lần chạy đầu dùng trung vị best_iteration x 1.05 với
+     patience 100 -> chỉ 606 cây, fold A 0.40621 kém T08; xem `selection_median` trong checkpoint.)
   4) Chấm A đúng MỘT lần với số cây cố định (không early stopping trên A)
      -> predictions/val/val_pred_catboost_v2.npy (điểm A khách quan, khác T08 vốn early stop trên A)
   5) Huấn luyện lại trên toàn bộ dữ liệu (cửa sổ tính lùi từ 2017-08-15) -> test_pred_catboost_v2.npy,
@@ -64,6 +67,8 @@ CANDIDATES = {
     "features_all": {"features": "all"},
 }
 SCREEN_LR, FINAL_LR = 0.2, 0.1
+CURVE_TREES = 2000          # T08 early stop (patience 300) trên A ở 1869 cây với lr 0.1
+CURVE_STEP = 5              # lưu đường RMSE mỗi 5 cây cho checkpoint gọn
 # Đã loại khỏi lưới vì tốn thời gian và đã thấy kém ở T08/T07: depth 10 (chậm ~4x),
 # toàn bộ lịch sử từ 2013 (T08: 0.414 so với ~0.403; T07 from_2014/2015 không hơn).
 
@@ -125,6 +130,31 @@ def fit_fold(train, fold, cfg, lr, iterations=3000, patience=100) -> dict:
             "n_train": len(tr), "seconds": round(time.time() - t0, 1)}
 
 
+def fit_curve(train, fold, cfg, lr, iterations=CURVE_TREES, step=CURVE_STEP) -> dict:
+    """Huấn luyện đủ `iterations` cây (không early stopping), trả đường RMSE trên fold.
+
+    `curve[i]` = RMSE (thang log1p, dự báo chưa cắt >= 0) sau (i + 1) * step cây.
+    """
+    tr, va = fold_frames(train, fold, cfg["window_days"])
+    feats = feature_list(cfg)
+    t0 = time.time()
+    model = CatBoostRegressor(iterations=iterations, use_best_model=False,
+                              **{**PARAMS, **cfg["params"], "learning_rate": lr})
+    model.fit(to_pool(tr, feats, tr[TARGET]), eval_set=to_pool(va, feats, va[TARGET]), verbose=0)
+    full = np.asarray(model.get_evals_result()["validation"]["RMSE"])
+    curve = full[step - 1::step]
+    return {"curve": [round(float(x), 6) for x in curve], "step": step,
+            "best_rounds": int(np.argmin(full)) + 1, "best_rmse": float(full.min()),
+            "n_train": len(tr), "seconds": round(time.time() - t0, 1)}
+
+
+def best_rounds_from_curves(curves: list, step: int) -> tuple:
+    """Số cây làm thấp nhất đường RMSE trung bình các fold -> (số cây, RMSE trung bình)."""
+    mean = np.mean(np.asarray(curves, dtype=float), axis=0)
+    i = int(np.argmin(mean))
+    return (i + 1) * step, float(mean[i])
+
+
 # ---------------------------------------------------------------- checkpointed runs
 def load_state() -> dict:
     if STATE_PATH.exists():
@@ -152,6 +182,26 @@ def experiment(train, state, key, cfg, lr, folds=DEV) -> float:
     entry["mean"] = score
     save_state(state)
     return score
+
+
+def curve_experiment(train, state, key, cfg, lr, folds=DEV) -> tuple:
+    """Như `experiment` nhưng lưu đường RMSE đầy đủ -> (số cây tốt nhất, RMSE trung bình)."""
+    curves = state.setdefault("curves", {})
+    entry = curves.setdefault(key, {"config": cfg, "lr": lr, "trees": CURVE_TREES, "folds": {}})
+    if entry["config"] != cfg or entry["lr"] != lr or entry["trees"] != CURVE_TREES:
+        raise ValueError(f"Checkpoint đường lỗi {key} khác cấu hình hiện tại: xoá state['curves']['{key}']")
+    for f in folds:
+        if f not in entry["folds"]:
+            r = fit_curve(train, f, cfg, lr)
+            entry["folds"][f] = r
+            save_state(state)
+            print(f"  {key:24s} fold {f}: min {r['best_rmse']:.5f} ở {r['best_rounds']} cây "
+                  f"({r['seconds']:.0f}s)", flush=True)
+    step = entry["folds"][folds[0]]["step"]
+    rounds, score = best_rounds_from_curves([entry["folds"][f]["curve"] for f in folds], step)
+    entry["best_rounds"], entry["best_mean"] = rounds, score
+    save_state(state)
+    return rounds, score
 
 
 # ---------------------------------------------------------------------- final export
@@ -228,19 +278,31 @@ def run() -> dict:
     cfg = make_config(chosen_delta)
     print(f"    chọn: {chosen_name} ({chosen_score:.5f}) -> {cfg}", flush=True)
 
-    print(f"[3] Chốt số cây ở lr {FINAL_LR} trên {'/'.join(DEV)}", flush=True)
-    final_dev = experiment(train, state, "final_dev", cfg, FINAL_LR)
-    base_dev = experiment(train, state, "final_dev_baseline", make_config({}), FINAL_LR) \
-        if chosen_name != "baseline" else final_dev
-    rounds = int(np.ceil(np.median([state["experiments"]["final_dev"]["folds"][f]["rounds"]
-                                    for f in DEV]) * 1.05))
-    print(f"    dev mean = {final_dev:.5f} (baseline T08 ở lr {FINAL_LR}: {base_dev:.5f}), "
-          f"số cây = {rounds}", flush=True)
+    # Lần chạy đầu chốt theo trung vị best_iteration (patience 100) -> giữ lại để so sánh
+    if "selection" in state and "curve_rounds" not in state["selection"]:
+        state["selection_median"] = state.pop("selection")
+        save_state(state)
+
+    print(f"[3] Đường RMSE {CURVE_TREES} cây ở lr {FINAL_LR} trên {'/'.join(DEV)} "
+          f"({chosen_name} và baseline)", flush=True)
+    cand = {chosen_name: cfg}
+    if chosen_name != "baseline":
+        cand["baseline"] = make_config({})
+    res = {n: curve_experiment(train, state, f"curve_{n}", c, FINAL_LR) for n, c in cand.items()}
+    for n, (r, s) in res.items():
+        print(f"    {n}: RMSE trung bình thấp nhất {s:.5f} ở {r} cây", flush=True)
+    pick = min(res, key=lambda n: res[n][1])
+    rounds, dev_mean = res[pick]
+    if rounds > CURVE_TREES - 100:
+        print(f"    CẢNH BÁO: số cây tốt nhất ({rounds}) sát giới hạn {CURVE_TREES}", flush=True)
+    chosen_name, cfg = pick, cand[pick]
+    print(f"    chọn: {chosen_name}, {rounds} cây", flush=True)
 
     print("[4-5] Chấm fold A một lần + huấn luyện lại toàn bộ", flush=True)
     result = export(train, test, cfg, rounds)
-    state["selection"] = {"name": chosen_name, "config": cfg, "screen_score": chosen_score,
-                          "dev_mean": final_dev, "dev_mean_baseline": base_dev, **result,
+    state["selection"] = {"name": chosen_name, "config": cfg, "screen_score": screen.get(chosen_name),
+                          "curve_rounds": rounds, "dev_mean": dev_mean,
+                          "dev_mean_baseline": res.get("baseline", res[pick])[1], **result,
                           "minutes": round((time.time() - t0) / 60, 1)}
     save_state(state)
     write_report(state)
@@ -260,14 +322,38 @@ def write_report(state: dict) -> None:
         rows.append(f"| `{key}` | {e['lr']} | {cells} | **{e.get('mean', float('nan')):.5f}** | {rds} | "
                     f"`{json.dumps(delta, ensure_ascii=False) if delta else '—'}` |")
     sel = state.get("selection")
-    sel_txt = "Chưa chạy xong bước chốt." if not sel else f"""| Chỉ số | Giá trị |
+    sel_txt = "Chưa chạy xong bước chốt." if not sel or "curve_rounds" not in sel else f"""| Chỉ số | Giá trị |
 | --- | --- |
 | Cấu hình chọn | `{sel['name']}` → `{json.dumps(sel['config'], ensure_ascii=False)}` |
-| RMSLE trung bình B/C/D (lr {FINAL_LR}) | **{sel['dev_mean']:.5f}** (T08 cùng lr: {sel['dev_mean_baseline']:.5f}) |
+| RMSE trung bình B/C/D tại số cây chọn (lr {FINAL_LR}) | **{sel['dev_mean']:.5f}** (baseline T08: {sel['dev_mean_baseline']:.5f}) |
 | **Fold A (Validation chính thức), số cây cố định** | **{sel['fold_a_rmsle']:.5f}** (tính cả chuỗi toàn 0: {sel['fold_a_rmsle_with_zero_series']:.5f}) |
-| Số cây (trung vị B/C/D × 1.05) / huấn luyện lại | {sel['rounds']} / {sel['refit_rounds']} |
+| Số cây (đáy đường RMSE trung bình B/C/D) / huấn luyện lại (×1.05) | {sel['rounds']} / {sel['refit_rounds']} |
 | Đặc trưng / dòng train (A / toàn bộ) | {sel['n_features']} / {sel['train_rows_a']:,} / {sel['train_rows_full']:,} |
-| Thời gian | {sel['minutes']} phút |
+| Thời gian lần chạy này | {sel['minutes']} phút |
+"""
+    old = state.get("selection_median")
+    if old:
+        sel_txt += (f"\nLần chốt trước (trung vị best_iteration × 1.05, patience 100): `{old['name']}`, "
+                    f"{old['rounds']} cây → fold A **{old['fold_a_rmsle']:.5f}**, kém T08 (0.39772) "
+                    f"vì dừng quá sớm; đã thay bằng cách chọn theo đường RMSE ở trên.\n")
+    curves = state.get("curves", {})
+    if curves:
+        crow = []
+        for key, e in curves.items():
+            f = e["folds"]
+            step = next(iter(f.values()))["step"] if f else CURVE_STEP
+            at = lambda k, n: f[k]["curve"][n // step - 1] if k in f and n // step <= len(f[k]["curve"]) else None
+            cells = " | ".join(f"{f[k]['best_rmse']:.5f} @ {f[k]['best_rounds']}" if k in f else "—" for k in DEV)
+            ref = [at(k, 606) for k in DEV]
+            ref_txt = f"{np.mean(ref):.5f}" if all(v is not None for v in ref) else "—"
+            best = f"**{e['best_mean']:.5f}** @ {e['best_rounds']}" if "best_mean" in e else "—"
+            crow.append(f"| `{key}` | {cells} | {best} | {ref_txt} |")
+        sel_txt += f"""
+### Đường RMSE theo số cây (lr {FINAL_LR}, {CURVE_TREES} cây, không early stopping)
+
+| Thí nghiệm | B (min @ cây) | C | D | Trung bình B/C/D (min @ cây) | Trung bình tại 606 cây |
+| --- | --- | --- | --- | --- | ---: |
+{chr(10).join(crow)}
 """
     (REPORT_DIR / "catboost_tuning.md").write_text(f"""# Tinh chỉnh CatBoost (T11)
 

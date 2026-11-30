@@ -441,6 +441,174 @@ def build_dataloaders(
 
 
 # ──────────────────────────────────────────────────────────────
+# 5b. TENSOR PHẲNG TỐC ĐỘ CAO CHO HUẤN LUYỆN GPU (Tuần 2 – T12)
+# ──────────────────────────────────────────────────────────────
+def build_fast_tensors(
+    lookback: int = 30,
+    horizon: int = 16,
+    scale_features: bool = True,
+    stride: int = 1,
+    include_val_in_train: bool = False,
+    val_start_date: Optional[str] = None,
+) -> Dict[str, object]:
+    """
+    Xây dựng tensor liên tục trên RAM/GPU thay cho 2,34 triệu dict Python
+    (loại bỏ nút thắt DataLoader CPU, giữ nguyên thứ tự chuỗi và quy tắc chống rò rỉ).
+
+    - include_val_in_train=False (mặc định, Bước 1): toàn bộ H ngày đích nằm trước val_start.
+    - include_val_in_train=True  (Bước 2 refit cho Test): dùng toàn bộ lịch sử tới ngày cuối train
+      để dự báo test.csv (100% hợp lệ, không rò rỉ tập Test).
+    """
+    train_df  = pd.read_parquet(PROC / "train_clean.parquet")
+    stores_df = pd.read_csv(RAW / "stores.csv")
+    test_df   = pd.read_parquet(PROC / "test_clean.parquet")
+
+    train_df["date"]   = pd.to_datetime(train_df["date"])
+    test_df["date"]    = pd.to_datetime(test_df["date"])
+    train_df["family"] = train_df["family"].astype(str)
+    test_df["family"]  = test_df["family"].astype(str)
+
+    if "log_sales" not in train_df.columns:
+        train_df["log_sales"] = train_df["sales_log1p"].fillna(0.0).astype(np.float32)
+    else:
+        train_df["log_sales"] = train_df["log_sales"].fillna(0.0).astype(np.float32)
+
+    train_df = _add_cyclic_features(train_df)
+
+    if scale_features:
+        # Nén onpromotion (0..741) bằng log1p và đưa dayofweek/day/month về [0, 1]
+        train_df["onpromotion"] = np.log1p(
+            train_df["onpromotion"].clip(lower=0).to_numpy(dtype=np.float32)
+        )
+        train_df["dayofweek"] = (train_df["dayofweek"] / 6.0).astype(np.float32)
+        train_df["day"]       = ((train_df["day"] - 1.0) / 30.0).astype(np.float32)
+        train_df["month"]     = ((train_df["month"] - 1.0) / 11.0).astype(np.float32)
+
+    val_json_path = PROC / "val_dates.json"
+    if val_start_date is not None:
+        val_start = np.datetime64(pd.Timestamp(val_start_date))
+    elif val_json_path.exists():
+        with open(val_json_path, "r") as f:
+            val_dates = json.load(f)
+        val_start = np.datetime64(pd.Timestamp(val_dates[0]))
+    else:
+        val_start = np.datetime64(
+            train_df.loc[train_df["is_val"] == 1, "date"].min()
+        )
+
+    cat_maps      = _build_category_maps(train_df, stores_df)
+    store_cluster = _store_to_cluster(stores_df)
+    dynamic_cols  = _select_dynamic_cols(train_df)
+
+    train_df = train_df.sort_values(["store_nbr", "family", "date"]).reset_index(drop=True)
+    X_all     = train_df[dynamic_cols].to_numpy(dtype=np.float32)
+    Y_all     = X_all[:, 0]
+    # Khuyến mãi đã nén log1p & kẹp [0, 6.5] dùng cho tùy chọn --future-promo (có sẵn trong test.csv)
+    raw_promo = train_df["onpromotion"].to_numpy(dtype=np.float32)
+    P_all     = np.clip(raw_promo if scale_features else np.log1p(np.clip(raw_promo, 0.0, None)), 0.0, 6.5).astype(np.float32)
+    # Mask ngày toàn cửa hàng đóng cửa (tổng doanh số cả 33 nhóm = 0: ngày 1/1, sửa chữa Store 18/25...)
+    store_day_total = train_df.groupby(["store_nbr", "date"])["sales"].transform("sum").to_numpy()
+    M_all     = (store_day_total > 0).astype(np.float32)
+    dates_all = train_df["date"].to_numpy()
+
+    s_ids = train_df["store_nbr"].map(cat_maps["store_nbr"]).to_numpy(dtype=np.int64)
+    f_ids = train_df["family"].map(cat_maps["family"]).to_numpy(dtype=np.int64)
+    c_ids = train_df["store_nbr"].map(
+        lambda s: cat_maps["cluster"][store_cluster[s]]
+    ).to_numpy(dtype=np.int64)
+
+    # Tìm ranh giới từng chuỗi bằng 1 lần quét vectorized
+    change = np.empty(len(train_df), dtype=bool)
+    change[0] = True
+    change[1:] = (s_ids[1:] != s_ids[:-1]) | (f_ids[1:] != f_ids[:-1])
+    starts_g = np.flatnonzero(change)
+    ends_g   = np.append(starts_g[1:], len(train_df))
+
+    train_starts_list: List[np.ndarray] = []
+    val_x_list, val_cat_list, val_y_list, val_fp_list = [], [], [], []
+    tail_map: Dict[Tuple[int, str], np.ndarray] = {}
+
+    stores_col = train_df["store_nbr"].to_numpy()
+    fams_col   = train_df["family"].to_numpy()
+
+    for g0, g1 in zip(starts_g, ends_g):
+        d = dates_all[g0:g1]
+        T = g1 - g0
+        si, fi, ci = int(s_ids[g0]), int(f_ids[g0]), int(c_ids[g0])
+
+        # Lưu lookback ngày cuối của chuỗi phục vụ inference tập test
+        tail_map[(int(stores_col[g0]), str(fams_col[g0]))] = X_all[max(g0, g1 - lookback):g1]
+
+        # Cửa sổ Validation: target bắt đầu tại val_start
+        vpos = int(np.searchsorted(d, val_start))
+        if vpos < T and d[vpos] == val_start and vpos + horizon <= T:
+            hist = X_all[g0 + max(0, vpos - lookback):g0 + vpos]
+            if len(hist) < lookback:
+                pad  = np.zeros((lookback - len(hist), X_all.shape[1]), dtype=np.float32)
+                hist = np.concatenate([pad, hist], axis=0)
+            val_x_list.append(hist)
+            val_cat_list.append([si, fi, ci])
+            val_y_list.append(Y_all[g0 + vpos:g0 + vpos + horizon])
+            val_fp_list.append(P_all[g0 + vpos:g0 + vpos + horizon])
+
+        # Cửa sổ Train
+        if include_val_in_train:
+            max_t = T - horizon
+        else:
+            # Toàn bộ H ngày đích phải nằm trước val_start (chống leak tuyệt đối)
+            max_t = min(T - horizon, vpos - horizon) if vpos <= T else (T - horizon)
+        if max_t >= lookback:
+            ts = np.arange(lookback, max_t + 1, stride)
+            abs_t = g0 + ts
+            train_starts_list.append(abs_t - lookback)
+
+    train_starts = np.concatenate(train_starts_list).astype(np.int64)
+    train_cat    = np.stack(
+        [s_ids[train_starts], f_ids[train_starts], c_ids[train_starts]], axis=1
+    ).astype(np.int64)
+
+    # Cửa sổ Test đúng thứ tự (store_nbr, family) = series_id của test_clean.parquet
+    test_sorted = test_df.sort_values(["store_nbr", "family", "date"]).reset_index(drop=True)
+    test_x_list, test_cat_list, test_fp_list = [], [], []
+    for (st, fam), grp in test_sorted.groupby(["store_nbr", "family"], sort=True):
+        hist = tail_map.get((int(st), str(fam)), np.zeros((0, len(dynamic_cols)), dtype=np.float32))
+        if len(hist) < lookback:
+            pad  = np.zeros((lookback - len(hist), len(dynamic_cols)), dtype=np.float32)
+            hist = np.concatenate([pad, hist], axis=0)
+        test_x_list.append(hist)
+        test_cat_list.append([
+            cat_maps["store_nbr"][int(st)],
+            cat_maps["family"][str(fam)],
+            cat_maps["cluster"][store_cluster[int(st)]],
+        ])
+        fp = np.clip(np.log1p(np.clip(grp["onpromotion"].to_numpy(dtype=np.float32), 0.0, None)), 0.0, 6.5)
+        test_fp_list.append(fp)
+
+    print(f"[FastDataset] Train windows : {len(train_starts):,} (lookback={lookback}, stride={stride}, include_val={include_val_in_train})")
+    print(f"[FastDataset] Val   windows : {len(val_x_list):,}")
+    print(f"[FastDataset] Test  windows : {len(test_x_list):,}")
+    print(f"[FastDataset] Dynamic cols  : {dynamic_cols} (scaled={scale_features}, masked_closed={(M_all == 0).mean()*100:.2f}%)")
+
+    return {
+        "X_all":         X_all,
+        "Y_all":         Y_all,
+        "P_all":         P_all,
+        "M_all":         M_all,
+        "train_starts":  train_starts,
+        "train_cat":     train_cat,
+        "val_x":         np.stack(val_x_list, axis=0),
+        "val_cat":       np.asarray(val_cat_list, dtype=np.int64),
+        "val_y":         np.stack(val_y_list, axis=0),
+        "val_fp":        np.stack(val_fp_list, axis=0),
+        "test_x":        np.stack(test_x_list, axis=0),
+        "test_cat":      np.asarray(test_cat_list, dtype=np.int64),
+        "test_fp":       np.stack(test_fp_list, axis=0),
+        "cat_maps":      cat_maps,
+        "dynamic_cols":  dynamic_cols,
+    }
+
+
+# ──────────────────────────────────────────────────────────────
 # 6.  ENTRYPOINT (chạy thử độc lập)
 # ──────────────────────────────────────────────────────────────
 if __name__ == "__main__":

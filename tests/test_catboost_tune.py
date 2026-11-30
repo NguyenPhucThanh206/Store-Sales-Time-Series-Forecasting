@@ -41,6 +41,14 @@ class TuneHelpers(unittest.TestCase):
         self.assertEqual(kept.min(), end - pd.Timedelta(days=20))
         self.assertEqual(int(t.window_mask(train, end, None).sum()), 29)  # 30 ngày - 1 NaN
 
+    def test_best_rounds_from_mean_curve(self):
+        # fold 1 đáy ở bước 2, fold 2 đáy ở bước 4; trung bình đáy ở bước 3 -> 3 * step cây
+        c1 = [0.50, 0.40, 0.41, 0.45, 0.48]
+        c2 = [0.60, 0.55, 0.50, 0.49, 0.52]
+        rounds, score = t.best_rounds_from_curves([c1, c2], step=5)
+        self.assertEqual(rounds, 15)
+        self.assertAlmostEqual(score, (0.41 + 0.50) / 2)
+
     def test_folds_do_not_overlap(self):
         starts = sorted(pd.Timestamp(d) for d in t.FOLDS.values())
         gaps = np.diff(starts) / pd.Timedelta(days=1)

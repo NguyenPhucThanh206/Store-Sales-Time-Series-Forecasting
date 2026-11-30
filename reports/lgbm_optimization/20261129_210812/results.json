@@ -1,0 +1,290 @@
+{
+  "status": "complete",
+  "proc_dir": "D:\\Store-Sales-Time-Series-Forecasting\\data\\processed",
+  "features": [
+    "lag_16",
+    "lag_17",
+    "lag_18",
+    "lag_19",
+    "lag_20",
+    "lag_21",
+    "lag_22",
+    "lag_28",
+    "lag_35",
+    "lag_42",
+    "lag_56",
+    "lag_91",
+    "lag_182",
+    "lag_364",
+    "dow_mean_4w",
+    "dow_mean_8w",
+    "roll_mean_7",
+    "roll_mean_14",
+    "roll_mean_28",
+    "roll_mean_56",
+    "roll_mean_112",
+    "roll_std_14",
+    "roll_std_28",
+    "zero_frac_7",
+    "zero_frac_28",
+    "trend_7_28",
+    "trend_28_112",
+    "store_mean_28",
+    "family_mean_28",
+    "series_age",
+    "promo",
+    "promo_lag7",
+    "promo_roll7",
+    "promo_roll28",
+    "dow",
+    "dom",
+    "month",
+    "doy",
+    "is_payday",
+    "quake",
+    "oil",
+    "oil_roll7",
+    "hol_national",
+    "hol_regional",
+    "hol_local",
+    "hol_any",
+    "event",
+    "days_to_hol",
+    "days_since_hol",
+    "tx_roll7",
+    "tx_roll28",
+    "store_nbr",
+    "family",
+    "city",
+    "state",
+    "type",
+    "cluster"
+  ],
+  "categorical_features": [
+    "store_nbr",
+    "family",
+    "city",
+    "state",
+    "type",
+    "cluster"
+  ],
+  "rounds": 3000,
+  "train_start": "2015-01-01",
+  "base_params": {
+    "objective": "regression",
+    "metric": "rmse",
+    "learning_rate": 0.05,
+    "num_leaves": 127,
+    "min_data_in_leaf": 100,
+    "feature_fraction": 0.7,
+    "bagging_fraction": 0.8,
+    "bagging_freq": 1,
+    "lambda_l2": 1.0,
+    "max_bin": 255,
+    "seed": 42,
+    "n_jobs": -1,
+    "verbose": -1
+  },
+  "trials": {
+    "baseline": {},
+    "decay180": {
+      "half_life_days": 180
+    },
+    "decay730": {
+      "half_life_days": 730
+    },
+    "leaf31": {
+      "num_leaves": 31
+    },
+    "leaf63": {
+      "num_leaves": 63
+    },
+    "depth8": {
+      "max_depth": 8
+    },
+    "reg_l1_l2": {
+      "lambda_l1": 1.0,
+      "lambda_l2": 5.0
+    },
+    "lr03": {
+      "learning_rate": 0.03
+    }
+  },
+  "experiments": {
+    "baseline": {
+      "B": {
+        "rmsle": 0.3944097442074274,
+        "trees": 1634,
+        "n_train": 1505421,
+        "n_val": 27664,
+        "seconds": 65.86,
+        "hit_round_limit": false
+      },
+      "C": {
+        "rmsle": 0.3787685722303354,
+        "trees": 1205,
+        "n_train": 1477768,
+        "n_val": 27653,
+        "seconds": 49.38,
+        "hit_round_limit": false
+      },
+      "D": {
+        "rmsle": 0.4406231403071,
+        "trees": 1304,
+        "n_train": 916758,
+        "n_val": 26566,
+        "seconds": 39.02,
+        "hit_round_limit": false
+      },
+      "A": {
+        "rmsle": 0.39797023417383215,
+        "trees": 705,
+        "n_train": 1533085,
+        "n_val": 27664,
+        "seconds": 36.41,
+        "hit_round_limit": false
+      }
+    },
+    "decay180": {
+      "B": {
+        "rmsle": 0.39625016013324227,
+        "trees": 948,
+        "n_train": 1505421,
+        "n_val": 27664,
+        "seconds": 57.59,
+        "hit_round_limit": false
+      },
+      "C": {
+        "rmsle": 0.3787757555617909,
+        "trees": 719,
+        "n_train": 1477768,
+        "n_val": 27653,
+        "seconds": 41.09,
+        "hit_round_limit": false
+      }
+    },
+    "decay730": {
+      "B": {
+        "rmsle": 0.3947298852717613,
+        "trees": 1514,
+        "n_train": 1505421,
+        "n_val": 27664,
+        "seconds": 71.11,
+        "hit_round_limit": false
+      },
+      "C": {
+        "rmsle": 0.37866853272245077,
+        "trees": 1029,
+        "n_train": 1477768,
+        "n_val": 27653,
+        "seconds": 49.36,
+        "hit_round_limit": false
+      }
+    },
+    "leaf31": {
+      "B": {
+        "rmsle": 0.3958861460536215,
+        "trees": 2978,
+        "n_train": 1505421,
+        "n_val": 27664,
+        "seconds": 75.58,
+        "hit_round_limit": false
+      },
+      "C": {
+        "rmsle": 0.38023487611908213,
+        "trees": 1218,
+        "n_train": 1477768,
+        "n_val": 27653,
+        "seconds": 35.09,
+        "hit_round_limit": false
+      }
+    },
+    "leaf63": {
+      "B": {
+        "rmsle": 0.3957759330297579,
+        "trees": 1842,
+        "n_train": 1505421,
+        "n_val": 27664,
+        "seconds": 60.41,
+        "hit_round_limit": false
+      },
+      "C": {
+        "rmsle": 0.3788389607079799,
+        "trees": 1815,
+        "n_train": 1477768,
+        "n_val": 27653,
+        "seconds": 56.92,
+        "hit_round_limit": false
+      }
+    },
+    "depth8": {
+      "B": {
+        "rmsle": 0.39468314668348925,
+        "trees": 1804,
+        "n_train": 1505421,
+        "n_val": 27664,
+        "seconds": 77.23,
+        "hit_round_limit": false
+      },
+      "C": {
+        "rmsle": 0.3799126702461537,
+        "trees": 559,
+        "n_train": 1477768,
+        "n_val": 27653,
+        "seconds": 28.72,
+        "hit_round_limit": false
+      }
+    },
+    "reg_l1_l2": {
+      "B": {
+        "rmsle": 0.3954099257931326,
+        "trees": 1919,
+        "n_train": 1505421,
+        "n_val": 27664,
+        "seconds": 82.44,
+        "hit_round_limit": false
+      },
+      "C": {
+        "rmsle": 0.3783228017825935,
+        "trees": 1436,
+        "n_train": 1477768,
+        "n_val": 27653,
+        "seconds": 63.09,
+        "hit_round_limit": false
+      }
+    },
+    "lr03": {
+      "B": {
+        "rmsle": 0.39581312902364646,
+        "trees": 2973,
+        "n_train": 1505421,
+        "n_val": 27664,
+        "seconds": 118.86,
+        "hit_round_limit": false
+      },
+      "C": {
+        "rmsle": 0.3782578846160099,
+        "trees": 1741,
+        "n_train": 1477768,
+        "n_val": 27653,
+        "seconds": 74.19,
+        "hit_round_limit": false
+      }
+    }
+  },
+  "versions": {
+    "python": "3.11.9",
+    "lightgbm": "4.7.0",
+    "numpy": "2.4.4",
+    "pandas": "3.0.3"
+  },
+  "candidate_on_bc": "baseline",
+  "selected": "baseline",
+  "refit_rounds": 740,
+  "export": {
+    "val_rows": 27664,
+    "test_rows": 28512,
+    "scale": "log1p",
+    "postprocess": "all_zero series only"
+  }
+}

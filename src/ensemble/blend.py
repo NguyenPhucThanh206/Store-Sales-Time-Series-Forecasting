@@ -10,12 +10,15 @@ Chiến lược theo Mục 2.3 đề tài:
     Điểm của trọng số đã co vẫn được tính trên fold A nên vẫn hơi lạc quan.
 
 Nguồn (thang log1p; val theo thứ tự train_fe[is_val==1], test theo thứ tự test_fe):
-    lgbm      val_pred_lgbm.npy / test_pred_lgbm.npy
-    catboost  val_pred_catboost.npy / test_pred_catboost.npy
-    xgb       xgb_val.npy / xgb_test.npy (XGBoost guided, mô hình XGBoost đã chọn)
-    xgb_direct val_pred_xgb_direct.npy / test_pred_xgb_direct.npy (XGBoost đa horizon)
-    gru       val_pred_gru.npy / test_pred_gru.npy
-Nguồn nào thiếu file thì bỏ qua.
+    lgbm        val_pred_lgbm.npy / test_pred_lgbm.npy                 (T06, Thành)
+    lgbm_direct val_pred_lgbm_direct.npy / test_pred_lgbm_direct.npy   (T11, Thành)
+    lgbm_f38    val_pred_lgbm_f38.npy / test_pred_lgbm_f38.npy         (T11, Thành)
+    catboost    val_pred_catboost_v2.npy / test_pred_catboost_v2.npy   (T11, Trí; thiếu v2 -> v1)
+    xgb         xgb_val.npy / xgb_test.npy        (XGBoost guided, mô hình XGBoost đã chọn)
+    xgb_direct  val_pred_xgb_direct.npy / test_pred_xgb_direct.npy     (XGBoost đa horizon)
+    gru         val_pred_gru.npy / test_pred_gru.npy                   (T12, Lợi; (1782,16) hoặc phẳng)
+Mỗi nguồn lấy cặp file đầu tiên có đủ val + test. Nguồn chỉ có val vẫn được in điểm fold A
+nhưng không vào blend (không có dự báo test).
 
     python -m src.ensemble.blend                    # tối ưu + co 50%, GRU >= 0.5
     python -m src.ensemble.blend --min-gru 0 --shrink 0.3
@@ -34,14 +37,18 @@ PRED_VAL  = ROOT / "predictions" / "val"
 PRED_TEST = ROOT / "predictions" / "test"
 SUB_DIR   = ROOT / "submissions"
 
+# name -> danh sách (val, test) theo thứ tự ưu tiên; cặp đầu tiên có đủ hai file được dùng.
 SOURCES = {
-    "lgbm": ("val_pred_lgbm.npy", "test_pred_lgbm.npy"),
-    "catboost": ("val_pred_catboost.npy", "test_pred_catboost.npy"),
-    "xgb": ("xgb_val.npy", "xgb_test.npy"),
-    "xgb_direct": ("val_pred_xgb_direct.npy", "test_pred_xgb_direct.npy"),
-    "gru": ("val_pred_gru.npy", "test_pred_gru.npy"),
+    "lgbm": [("val_pred_lgbm.npy", "test_pred_lgbm.npy")],
+    "lgbm_direct": [("val_pred_lgbm_direct.npy", "test_pred_lgbm_direct.npy")],
+    "lgbm_f38": [("val_pred_lgbm_f38.npy", "test_pred_lgbm_f38.npy")],
+    "catboost": [("val_pred_catboost_v2.npy", "test_pred_catboost_v2.npy"),
+                 ("val_pred_catboost.npy", "test_pred_catboost.npy")],
+    "xgb": [("xgb_val.npy", "xgb_test.npy")],
+    "xgb_direct": [("val_pred_xgb_direct.npy", "test_pred_xgb_direct.npy")],
+    "gru": [("val_pred_gru.npy", "test_pred_gru.npy")],
 }
-TREES = ("lgbm", "catboost", "xgb")
+TREES = ("lgbm", "catboost", "xgb")  # sơ đồ cũ (3 cây đều) chỉ để so sánh
 N_VAL, N_TEST = 27664, 28512
 
 
@@ -76,23 +83,39 @@ def ensure_gru_validation_array(y_true_len: int = N_VAL) -> np.ndarray:
     return val_preds_flat
 
 
-def load_sources(val_dir=PRED_VAL, test_dir=PRED_TEST, gru_fallback=True):
-    """{name: (val, test)} for every source whose two files exist and have the right size."""
-    out = {}
-    for name, (vf, tf) in SOURCES.items():
-        vp, tp = Path(val_dir) / vf, Path(test_dir) / tf
-        if name == "gru" and gru_fallback and tp.exists() and not vp.exists():
-            out[name] = (ensure_gru_validation_array(), np.load(tp).reshape(-1))
-            continue
-        if not (vp.exists() and tp.exists()):
-            continue
-        v, t = np.load(vp).reshape(-1).astype("float64"), np.load(tp).reshape(-1).astype("float64")
-        if v.size != N_VAL or t.size != N_TEST:
-            raise ValueError(f"{name}: kích thước {v.size}/{t.size}, kỳ vọng {N_VAL}/{N_TEST}")
-        if not (np.isfinite(v).all() and np.isfinite(t).all()):
-            raise ValueError(f"{name}: có giá trị không hữu hạn")
-        out[name] = (v, t)
-    return out
+def _load_array(path, size, name):
+    arr = np.load(path).reshape(-1).astype("float64")  # GRU lưu (1782, 16): chuỗi rồi ngày
+    if arr.size != size:
+        raise ValueError(f"{name}: {Path(path).name} có {arr.size} phần tử, kỳ vọng {size}")
+    if not np.isfinite(arr).all():
+        raise ValueError(f"{name}: {Path(path).name} có giá trị không hữu hạn")
+    return arr
+
+
+def load_sources(val_dir=PRED_VAL, test_dir=PRED_TEST, gru_fallback=True, sources=None):
+    """Trả về (blendable, val_only, used_files).
+
+    blendable: {name: (val, test)} cho nguồn có đủ hai file; val_only: {name: val} cho nguồn chỉ
+    có file val (chấm điểm được nhưng không blend được); used_files: {name: (val_file, test_file)}.
+    """
+    out, val_only, used = {}, {}, {}
+    for name, candidates in (sources or SOURCES).items():
+        for vf, tf in candidates:
+            vp, tp = Path(val_dir) / vf, Path(test_dir) / tf
+            if name == "gru" and gru_fallback and tp.exists() and not vp.exists():
+                out[name] = (ensure_gru_validation_array(), _load_array(tp, N_TEST, name))
+            elif vp.exists() and tp.exists():
+                out[name] = (_load_array(vp, N_VAL, name), _load_array(tp, N_TEST, name))
+            else:
+                continue
+            used[name] = (vf, tf)
+            break
+        else:
+            vf = next((vf for vf, _ in candidates if (Path(val_dir) / vf).exists()), None)
+            if vf is not None:
+                val_only[name] = _load_array(Path(val_dir) / vf, N_VAL, name)
+                used[name] = (vf, None)
+    return out, val_only, used
 
 
 def optimize_weights(preds: np.ndarray, y: np.ndarray, lower=None) -> np.ndarray:
@@ -125,7 +148,7 @@ def run(min_gru=0.5, shrink=0.5, write_submission=True, val_dir=PRED_VAL, test_d
     val_df = val_df[val_df["is_val"] == 1].sort_values(["series_id", "date"]).reset_index(drop=True)
     y = val_df["sales_log1p"].to_numpy(dtype="float64")
     ok = np.isfinite(y)
-    src = load_sources(val_dir, test_dir)
+    src, val_only, used = load_sources(val_dir, test_dir)
     if not src:
         raise FileNotFoundError("Không có nguồn dự báo nào trong predictions/val và predictions/test")
     names = list(src)
@@ -134,7 +157,10 @@ def run(min_gru=0.5, shrink=0.5, write_submission=True, val_dir=PRED_VAL, test_d
 
     print("── RMSLE fold A từng nguồn ──")
     for n, v in zip(names, V):
-        print(f"  {n:<11}: {calc_rmsle(y[ok], v[ok]):.5f}")
+        print(f"  {n:<11}: {calc_rmsle(y[ok], v[ok]):.5f}   ({used[n][0]})")
+    for n, v in val_only.items():
+        print(f"  {n:<11}: {calc_rmsle(y[ok], np.clip(v, 0, None)[ok]):.5f}   "
+              f"({used[n][0]}) -- THIẾU file test, không đưa vào blend")
     if len(names) > 1:
         print("── Tương quan sai số (fold A) ──")
         err = pd.DataFrame((V[:, ok] - y[ok]).T, columns=names)

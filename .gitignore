@@ -1,6 +1,6 @@
 # ==========================================
 # 1. DỮ LIỆU & KẾT QUẢ DỰ BÁO (LƯU TRÊN GOOGLE DRIVE)
-# Quy tắc dự án: Tuyệt đối không push .csv, .parquet, .npy lên GitHub
+# Quy tắc dự án: Không push .csv, .parquet lên GitHub (cho phép .npy và .pt)
 # ==========================================
 *.csv
 *.parquet
@@ -46,6 +46,8 @@ kaggle.json
 .env
 
 # ==========================================
-# 4. NGOẠI LỆ (GIỮ LẠI CẤU TRÚC THƯ MỤC RỖNG)
+# 4. NGOẠI LỆ (GIỮ LẠI CẤU TRÚC THƯ MỤC RỖNG & CHO PHÉP .npy, .pt)
 # ==========================================
 !.gitkeep
+!*.npy
+!*.pt
